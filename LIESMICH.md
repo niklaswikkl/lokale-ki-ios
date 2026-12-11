@@ -16,9 +16,10 @@ Stand: 11.12.2026. Etappe 8 aus `..\Etappen\lokale-ki.md` (Chat), Konzept 2 aus 
 
 ## Bauen
 - Quellcode hier (SwiftUI, XcodeGen `project.yml`, iOS 17, iPhone und iPad), Git ausgelagert nach `~\.ai-village\git-lokale-ki-ios`
-- Repo privat `niklaswikkl/lokale-ki-ios` (Niklas, 11.12.2026). Push auf `main` baut von selbst (Workflow "Bauen": Tests, IPA, Release `build-<n>`, Bild aus dem Simulator mit `-demo 1`)
+- Repo `niklaswikkl/lokale-ki-ios`, seit 11.12.2026 öffentlich (Niklas, Mac-Minuten frei, kein Geheimnis im Code, nie Passwort oder Schlüssel einchecken). Push auf `main` baut von selbst (Workflow "Bauen": Tests, IPA, Release `build-<n>`, Bild aus dem Simulator mit `-demo 1`)
 - Ablauf: hier ändern, `git add -A; git commit -m "..."; git push` (Name und Mail: `niklaswikkl`, `niklaswikkl@users.noreply.github.com`), Stand: `~\.snus-werkzeug\gh\bin\gh.exe run list -R niklaswikkl/lokale-ki-ios`
-- Runner `macos-latest` (am 11.12.2026 hing `macos-26` über 10 Min in der Warteschlange)
+- Runner `macos-15-intel`: am 11.12.2026 bekamen `macos-26` und `macos-latest` (arm64) wegen Engpass bei GitHub keinen Mac. Intel braucht ca. 15 Min statt 3. Später wieder `macos-latest` probieren
+- Build 4 (11.12.2026): Tests grün, IPA 0,7 MB, per LocalSend ans iPhone geschickt
 - Keine `.xcassets` im iCloud-Ordner, der Workflow baut das Icon aus `Grafik\icon.png` (Icon der App in der Zentrale)
 
 ## Aufs iPhone
