@@ -1,0 +1,100 @@
+name: Bauen
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode-Version
+        run: xcodebuild -version
+
+      - name: Projekt erzeugen (XcodeGen)
+        run: |
+          # Der Icon-Katalog entsteht erst hier: iCloud unter Windows benennt
+          # Ordner mit der Endung .appiconset um, deshalb liegt im Repo nur Grafik/icon.png.
+          SET=App/Assets.xcassets/AppIcon.appiconset
+          mkdir -p "$SET"
+          cp Grafik/icon.png "$SET/icon.png"
+          echo '{"info":{"author":"xcode","version":1}}' > App/Assets.xcassets/Contents.json
+          echo '{"images":[{"filename":"icon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}' > "$SET/Contents.json"
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Tests (Simulator)
+        run: |
+          # Erstes iPhone der neuesten iOS-Laufzeit
+          ZEILE=$(xcrun simctl list devices available | awk '/^-- iOS/{sec=$0} /iPhone/{ if (!(sec in erste)) erste[sec]=$0; letzte=sec } END{print erste[letzte]}')
+          SIM_ID=$(echo "$ZEILE" | grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')
+          echo "Simulator: $ZEILE"
+          echo "SIM_ID=$SIM_ID" >> "$GITHUB_ENV"
+          xcodebuild test \
+            -project LokaleKI.xcodeproj \
+            -scheme LokaleKI \
+            -destination "id=$SIM_ID" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=- \
+            > test.log 2>&1 || true
+          grep -E "error:|warning:|Test Case .* failed|XCTAssert|Executed|TEST (SUCCEEDED|FAILED)" test.log | sort -u | head -200 || true
+          grep -q "TEST SUCCEEDED" test.log
+
+      - name: Bauen (ohne Signatur)
+        run: |
+          xcodebuild \
+            -project LokaleKI.xcodeproj \
+            -scheme LokaleKI \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build > build.log 2>&1 || true
+          grep -E "error:|warning:|BUILD (SUCCEEDED|FAILED)" build.log | sort -u | head -200 || true
+          grep -q "BUILD SUCCEEDED" build.log
+
+      - name: IPA packen
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/LokaleKI.app Payload/
+          zip -qry LokaleKI.ipa Payload
+
+      - name: Release anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-${{ github.run_number }}" LokaleKI.ipa \
+            --title "Build ${{ github.run_number }}" \
+            --notes "Commit ${{ github.sha }}"
+
+      - name: Screenshots mit Demo-Daten (Simulator)
+        continue-on-error: true
+        run: |
+          APP=build/Build/Products/Debug-iphonesimulator/LokaleKI.app
+          mkdir -p bilder
+          xcrun simctl boot "$SIM_ID" || true
+          xcrun simctl bootstatus "$SIM_ID" -b
+          xcrun simctl install "$SIM_ID" "$APP"
+          xcrun simctl launch --terminate-running-process "$SIM_ID" de.wilkuer.lokaleki -demo 1
+          sleep 8
+          xcrun simctl io "$SIM_ID" screenshot "bilder/chat.png"
+
+      - name: Logs, IPA und Screenshots ablegen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lokaleki-build-${{ github.run_number }}
+          path: |
+            test.log
+            build.log
+            LokaleKI.ipa
+            bilder
+          if-no-files-found: warn
