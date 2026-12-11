@@ -15,7 +15,7 @@ final class KernTests: XCTestCase {
         XCTAssertTrue(c.nachrichten[0].vonMir)
         XCTAssertEqual(c.nachrichten[1].schritte?.first?.was, "Schaut in den Claude-Ordner")
         XCTAssertEqual(c.nachrichten[1].aenderungen?.first?.plus, 2)
-        XCTAssertEqual(Format.metaZeile(c.nachrichten[1].meta), "12 s · 45 Tok/s · 0 % Wochenlimit")
+        XCTAssertEqual(Format.metaZeile(c.nachrichten[1].meta), "12 s · erstes Wort 5,1 s · 45 Tok/s · 0 % Wochenlimit")
     }
 
     func testKapsel() throws {
@@ -43,5 +43,36 @@ final class KernTests: XCTestCase {
     func testSekunden() {
         XCTAssertEqual(Format.sekunden(3300), "3,3 s")
         XCTAssertEqual(Format.sekunden(98000), "1:38 Min")
+    }
+
+    func testAenderungZurueckUndZeilen() throws {
+        let j = """
+        [{"nr":1,"rel":"a.md","art":"geaendert","plus":1,"minus":1,"zeilen":[{"t":"-","z":"alt"},{"t":"+","z":"neu"},{"t":"…","z":""}],"zurueck":"2026-12-11T15:20:00.000Z"},
+         {"nr":2,"rel":"b.md","zurueck":true},{"nr":3,"rel":"c.md"}]
+        """
+        let a = try JSONDecoder().decode([Aenderung].self, from: Data(j.utf8))
+        XCTAssertTrue(a[0].istZurueck); XCTAssertTrue(a[1].istZurueck); XCTAssertFalse(a[2].istZurueck)
+        XCTAssertEqual(a[0].zeilen?.map { $0.t ?? "" }, ["-", "+", "…"])
+    }
+
+    func testStandMitModellenUndFrage() throws {
+        let s = try JSONDecoder().decode(Stand.self, from: Data("""
+        {"an":true,"zustand":"bereit","stufen":[0,15,30,60,120],"modelle":[{"id":"qwen4-q4","name":"Qwen4 35B (Q4)"}],"frage":"Trotzdem ausschalten?","seit":"x","pid":3}
+        """.utf8))
+        XCTAssertEqual(s.stufen, [0, 15, 30, 60, 120]); XCTAssertEqual(s.modelle?.first?.id, "qwen4-q4"); XCTAssertEqual(s.frage, "Trotzdem ausschalten?")
+    }
+
+    func testBloecke() {
+        let b = Format.bloecke("Drei Dinge:\n\n- Erstens **fett**\n  - Unterpunkt\n2) Zwei\n## Titel\nEnde")
+        XCTAssertEqual(b.map { $0.art }, [.absatz, .leer, .punkt, .punkt, .punkt, .titel, .absatz])
+        XCTAssertEqual(b[2].text, "Erstens **fett**"); XCTAssertEqual(b[2].marke, "•")
+        XCTAssertEqual(b[3].ebene, 1); XCTAssertEqual(b[4].marke, "2."); XCTAssertEqual(b[5].text, "Titel")
+    }
+
+    func testZeitZeile() {
+        let jetzt = Format.datum("2026-12-11T18:00:00.000Z")!
+        XCTAssertTrue(Format.zeitZeile("2026-12-11T17:00:00.000Z", jetzt: jetzt).hasPrefix("Heute "))
+        XCTAssertTrue(Format.zeitZeile("2026-12-10T12:00:00.000Z", jetzt: jetzt).hasPrefix("Gestern "))
+        XCTAssertEqual(Format.zeitZeile(nil), "")
     }
 }

@@ -83,9 +83,12 @@ jobs:
           xcrun simctl boot "$SIM_ID" || true
           xcrun simctl bootstatus "$SIM_ID" -b
           xcrun simctl install "$SIM_ID" "$APP"
-          xcrun simctl launch --terminate-running-process "$SIM_ID" de.wilkuer.lokaleki -demo 1
+          xcrun simctl launch --terminate-running-process "$SIM_ID" de.wilkuer.lokaleki -demo 1 -offen 1
           sleep 8
           xcrun simctl io "$SIM_ID" screenshot "bilder/chat.png"
+          xcrun simctl launch --terminate-running-process "$SIM_ID" de.wilkuer.lokaleki -demo 1 -blatt 1
+          sleep 6
+          xcrun simctl io "$SIM_ID" screenshot "bilder/blatt.png"
 
       - name: Logs, IPA und Screenshots ablegen
         if: always()

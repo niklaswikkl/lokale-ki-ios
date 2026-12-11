@@ -69,19 +69,26 @@ struct Anmeldung: View {
 struct ChatSeite: View {
     @Environment(Lage.self) private var lage
     @State private var liste = false
+    @State private var steuer = ProcessInfo.processInfo.arguments.contains("-blatt")
     @State private var eingabe = ""
     @FocusState private var fokus: Bool
 
     var body: some View {
         VStack(spacing: 0) {
             kopf
-            Kapsel().padding(.horizontal, 16).padding(.bottom, 6)
+            Button { steuer = true } label: { Kapsel() }.buttonStyle(.plain).padding(.horizontal, 16).padding(.bottom, 6)
+            if !lage.verbunden { OhneVerbindung() }
             ScrollViewReader { sv in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
                         if lage.stand?.an == false { AusKarte() }
                         if let c = lage.chat {
-                            ForEach(Array(c.nachrichten.enumerated()), id: \.offset) { _, n in Blase(n: n) }
+                            ForEach(Array(c.nachrichten.enumerated()), id: \.offset) { i, n in
+                                if n.vonMir, let z = Optional(Format.zeitZeile(n.zeit)), !z.isEmpty, zeigeZeit(c, i) {
+                                    Text(z).font(.system(size: 12, weight: .medium)).foregroundStyle(F.leise).frame(maxWidth: .infinity).padding(.top, i == 0 ? 0 : 6)
+                                }
+                                Blase(n: n)
+                            }
                         } else if lage.chatNeu || lage.chats.isEmpty {
                             Text("Neuer Chat. Frag etwas, die KI auf deinem PC liest im Claude-Ordner mit.").foregroundStyle(F.leise).padding(.top, 30)
                         }
@@ -95,13 +102,24 @@ struct ChatSeite: View {
             Eingabe(text: $eingabe, fokus: $fokus)
         }
         .overlay(alignment: .bottom) {
-            if let m = lage.meldung, lage.angemeldet {
+            if let m = lage.meldung, lage.angemeldet, lage.verbunden {
                 Text(m).font(.footnote).padding(.horizontal, 14).padding(.vertical, 9)
                     .background(F.rot.opacity(0.16), in: Capsule()).padding(.bottom, 92)
                     .onTapGesture { lage.meldung = nil }
             }
         }
         .sheet(isPresented: $liste) { ChatListeBlatt(zu: { liste = false }).presentationDetents([.medium, .large]).presentationBackground(F.kasten) }
+        .sheet(isPresented: $steuer) { Steuerblatt().presentationDetents([.medium, .large]).presentationBackground(F.kasten) }
+        .alert("Lokale KI schreibt gerade", isPresented: Binding(get: { lage.frage != nil }, set: { if !$0 { lage.frage = nil } })) {
+            Button("Trotzdem", role: .destructive) { if let f = lage.frage { lage.schalte(f.auftrag, sicher: true) }; lage.frage = nil }
+            Button("Abbrechen", role: .cancel) { lage.frage = nil }
+        } message: { Text(lage.frage?.text ?? "") }
+    }
+
+    /// Zeit über meiner Nachricht: beim ersten Mal und wenn seit der vorigen Nachricht über 10 Minuten vergangen sind
+    private func zeigeZeit(_ c: Chat, _ i: Int) -> Bool {
+        guard i > 0, let jetzt = c.nachrichten[i].zeit.flatMap(Format.datum), let vorher = c.nachrichten[i - 1].zeit.flatMap(Format.datum) else { return true }
+        return jetzt.timeIntervalSince(vorher) > 600
     }
 
     private var kopf: some View {
@@ -157,16 +175,9 @@ struct Blase: View {
                 ForEach(Array((n.schritte ?? []).enumerated()), id: \.offset) { _, s in
                     Label(s.was ?? "", systemImage: symbol(s.art)).font(.system(size: 13.5)).foregroundStyle(F.leise)
                 }
-                ForEach(Array((n.aenderungen ?? []).enumerated()), id: \.offset) { _, a in
-                    HStack {
-                        Image(systemName: "doc.text").foregroundStyle(F.silber)
-                        Text(a.rel ?? "Datei").fontWeight(.semibold)
-                        Spacer()
-                        Text("+\(a.plus ?? 0)").foregroundStyle(F.gruen); Text("−\(a.minus ?? 0)").foregroundStyle(F.rot)
-                    }.font(.system(size: 14)).padding(12).background(F.kasten, in: RoundedRectangle(cornerRadius: 14))
-                }
+                ForEach(Array((n.aenderungen ?? []).enumerated()), id: \.offset) { _, a in AenderungKarte(a: a) }
                 if n.denkt == true && (n.text ?? "").isEmpty { Text("denkt …").foregroundStyle(F.leise).italic() }
-                if let t = n.text, !t.isEmpty { Text(md(t)).font(.system(size: 15.5)).textSelection(.enabled) }
+                if let t = n.text, !t.isEmpty { AntwortText(text: t) }
                 if let f = n.fehler { Text(f).font(.footnote).foregroundStyle(F.rot) }
                 let m = Format.metaZeile(n.meta)
                 if !m.isEmpty { Text(m).font(.system(size: 12)).foregroundStyle(F.leise) }
@@ -176,8 +187,90 @@ struct Blase: View {
     private func symbol(_ art: String?) -> String {
         switch art { case "lies": "doc.text"; case "suche": "magnifyingglass"; case "liste": "folder"; case "schreibt": "pencil"; case "gesperrt": "lock"; default: "circle" }
     }
-    private func md(_ t: String) -> AttributedString {
-        (try? AttributedString(markdown: t, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(t)
+}
+
+func md(_ t: String) -> AttributedString {
+    (try? AttributedString(markdown: t, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(t)
+}
+
+/// Mangel 2 aus Teil 1: Stichpunkte als echte Punkte mit hängender Einrückung statt "- "
+struct AntwortText: View {
+    let text: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(Array(Format.bloecke(text).enumerated()), id: \.offset) { _, b in
+                switch b.art {
+                case .leer: Color.clear.frame(height: 4)
+                case .titel: Text(md(b.text)).font(.system(size: 16.5, weight: .bold)).padding(.top, 2)
+                case .absatz: Text(md(b.text))
+                case .punkt:
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(b.marke).foregroundStyle(F.silber).frame(minWidth: 12, alignment: .trailing)
+                        Text(md(b.text)).frame(maxWidth: .infinity, alignment: .leading)
+                    }.padding(.leading, CGFloat(b.ebene) * 16)
+                }
+            }
+        }.font(.system(size: 15.5)).textSelection(.enabled)
+    }
+}
+
+/// Änderung der KI an einer Datei: aufklappen zeigt den Unterschied, "Zurücknehmen" stellt den Stand davor wieder her
+struct AenderungKarte: View {
+    @Environment(Lage.self) private var lage
+    let a: Aenderung
+    @State private var offen = ProcessInfo.processInfo.arguments.contains("-offen")
+    @State private var sicher = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button { withAnimation(.easeOut(duration: 0.2)) { offen.toggle() } } label: {
+                HStack {
+                    Image(systemName: a.art == "neu" ? "doc.badge.plus" : "doc.text").foregroundStyle(F.silber)
+                    Text(a.rel ?? "Datei").fontWeight(.semibold).strikethrough(a.istZurueck).lineLimit(1)
+                    Spacer()
+                    if a.istZurueck { Text("zurückgenommen").foregroundStyle(F.leise) }
+                    else { Text("+\(a.plus ?? 0)").foregroundStyle(F.gruen); Text("−\(a.minus ?? 0)").foregroundStyle(F.rot) }
+                    Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold)).foregroundStyle(F.leise).rotationEffect(.degrees(offen ? 180 : 0))
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            if offen {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array((a.zeilen ?? []).enumerated()), id: \.offset) { _, z in
+                        let t = z.t ?? " "
+                        Text(t == "…" ? "  …" : t + " " + (z.z ?? ""))
+                            .font(.system(size: 12.5, design: .monospaced))
+                            .foregroundStyle(t == "+" ? F.gruen : t == "-" ? F.rot : F.leise)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.vertical, 1.5)
+                            .background(t == "+" ? F.gruen.opacity(0.10) : t == "-" ? F.rot.opacity(0.10) : .clear)
+                    }
+                    if (a.zeilen ?? []).isEmpty { Text("Kein Unterschied gespeichert").font(.footnote).foregroundStyle(F.leise).padding(8) }
+                }.background(F.grund.opacity(0.6), in: RoundedRectangle(cornerRadius: 8)).clipShape(RoundedRectangle(cornerRadius: 8))
+                if !a.istZurueck, let nr = a.nr {
+                    Button { sicher = true } label: {
+                        Label("Zurücknehmen", systemImage: "arrow.uturn.backward").font(.system(size: 14, weight: .semibold))
+                            .frame(maxWidth: .infinity, minHeight: 40).background(F.kasten2, in: RoundedRectangle(cornerRadius: 10))
+                    }
+                    .disabled(!lage.verbunden || lage.laeuft)
+                    .confirmationDialog("Änderung an \(a.rel ?? "der Datei") zurücknehmen?", isPresented: $sicher, titleVisibility: .visible) {
+                        Button("Zurücknehmen", role: .destructive) { lage.zuruecknehmen(nr) }
+                    } message: { Text(a.art == "neu" ? "Die Datei wird wieder gelöscht." : "Die Datei bekommt den Stand von vorher.") }
+                }
+            }
+        }.font(.system(size: 14)).padding(12).background(F.kasten, in: RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+/// Gelber Streifen ohne Verbindung: zeigt, von wann die Kopie ist
+struct OhneVerbindung: View {
+    @Environment(Lage.self) private var lage
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "wifi.slash")
+            Text("Keine Verbindung" + (lage.ablageZeit.map { " · Stand " + Format.uhr($0) } ?? "") + " · nur lesen").lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .font(.system(size: 13, weight: .medium)).foregroundStyle(F.gelb)
+        .padding(.horizontal, 14).frame(minHeight: 34).background(F.gelb.opacity(0.12), in: Capsule())
+        .padding(.horizontal, 16).padding(.bottom, 6)
     }
 }
 
@@ -188,7 +281,7 @@ struct Eingabe: View {
     var body: some View {
         let aus = !lage.bereit
         VStack(alignment: .leading, spacing: 8) {
-            TextField(aus ? "Lokale KI ist nicht bereit" : "Frag die lokale KI", text: $text, axis: .vertical)
+            TextField(!lage.verbunden ? "Keine Verbindung, nur lesen" : aus ? "Lokale KI ist nicht bereit" : "Frag die lokale KI", text: $text, axis: .vertical)
                 .lineLimit(1...6).focused(fokus).font(.system(size: 16)).disabled(aus)
             HStack(spacing: 8) {
                 Label(lage.stand?.modell?.name ?? "Lokales Modell", systemImage: "cpu").font(.system(size: 13)).foregroundStyle(F.silber)
@@ -239,7 +332,7 @@ struct ChatListeBlatt: View {
             .navigationTitle("Chats")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button { lage.neuerChat(); zu() } label: { Image(systemName: "square.and.pencil") } }
-                ToolbarItem(placement: .topBarLeading) { Menu { Button("Abmelden", role: .destructive) { lage.zentrale.abmelden(); lage.angemeldet = false; zu() } } label: { Image(systemName: "ellipsis.circle") } }
+                ToolbarItem(placement: .topBarLeading) { Menu { Button("Abmelden", role: .destructive) { lage.abmelden(); zu() } } label: { Image(systemName: "ellipsis.circle") } }
             }
         }
     }

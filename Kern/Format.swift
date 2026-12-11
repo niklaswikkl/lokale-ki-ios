@@ -30,6 +30,7 @@ enum Format {
         guard let m else { return "" }
         var t: [String] = []
         if let d = m.dauerMs, d > 0 { t.append(sekunden(d)) }
+        if let e = m.ersteMs, e > 0 { t.append("erstes Wort " + sekunden(e)) }
         if let s = m.schreibTokS, s > 0 { t.append(zahl(s, stellen: 0) + " Tok/s") }
         t.append("0 % Wochenlimit")
         return t.joined(separator: " · ")
@@ -60,6 +61,43 @@ enum Format {
         if jetzt.timeIntervalSince(d) < 6 * 86400 { f.dateFormat = "EE"; return f.string(from: d) }
         f.dateFormat = "dd.MM."; return f.string(from: d)
     }
+
+    /// Zeile über einer Nachricht: "Heute 19:48", "Gestern 08:10", "Mo 07.12. 08:10"
+    static func zeitZeile(_ iso: String?, jetzt: Date = Date()) -> String {
+        guard let iso, let d = datum(iso) else { return "" }
+        let k = Calendar(identifier: .gregorian)
+        let f = DateFormatter(); f.locale = Locale(identifier: "de_DE"); f.timeZone = .current
+        f.dateFormat = "HH:mm"; let uhr = f.string(from: d)
+        if k.isDate(d, inSameDayAs: jetzt) { return "Heute " + uhr }
+        if let g = k.date(byAdding: .day, value: -1, to: jetzt), k.isDate(d, inSameDayAs: g) { return "Gestern " + uhr }
+        f.dateFormat = "EE dd.MM."; return f.string(from: d).replacingOccurrences(of: ".,", with: ".") + " " + uhr
+    }
+
+    /// Antworttext in Blöcke: Absatz, Stichpunkt (mit Einrückung) oder Überschrift. Markdown in der Zeile macht die Ansicht
+    struct Block: Equatable { var art: Art; var text: String; var marke: String = ""; var ebene: Int = 0
+        enum Art: Equatable { case absatz, punkt, titel, leer } }
+    static func bloecke(_ text: String) -> [Block] {
+        var aus: [Block] = []
+        for roh in text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n") {
+            let einzug = roh.prefix(while: { $0 == " " || $0 == "\t" }).count
+            let z = roh.trimmingCharacters(in: .whitespaces)
+            if z.isEmpty { if aus.last?.art != .leer && !aus.isEmpty { aus.append(Block(art: .leer, text: "")) }; continue }
+            if let r = z.range(of: #"^(#{1,6})\s+"#, options: .regularExpression) { aus.append(Block(art: .titel, text: String(z[r.upperBound...]))); continue }
+            if let r = z.range(of: #"^[-*•+]\s+"#, options: .regularExpression) { aus.append(Block(art: .punkt, text: String(z[r.upperBound...]), marke: "•", ebene: min(einzug / 2, 3))); continue }
+            if let r = z.range(of: #"^\d{1,3}[.)]\s+"#, options: .regularExpression) {
+                aus.append(Block(art: .punkt, text: String(z[r.upperBound...]), marke: z[..<r.upperBound].trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ")", with: "."), ebene: min(einzug / 2, 3))); continue }
+            aus.append(Block(art: .absatz, text: z))
+        }
+        if aus.last?.art == .leer { aus.removeLast() }
+        return aus
+    }
+
+    static func uhr(_ d: Date) -> String {
+        let f = DateFormatter(); f.locale = Locale(identifier: "de_DE"); f.timeZone = .current; f.dateFormat = "HH:mm"; return f.string(from: d)
+    }
+
+    /// Stufe für "Geht aus nach": 0 heisst nie
+    static func stufe(_ min: Int) -> String { min == 0 ? "nie" : min < 60 ? "\(min) Min" : (min % 60 == 0 ? "\(min / 60) Std" : "\(min) Min") }
 
     static func datum(_ iso: String) -> Date? {
         let f = ISO8601DateFormatter()

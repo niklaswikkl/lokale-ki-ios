@@ -121,5 +121,8 @@ final class Zentrale: NSObject, URLSessionDelegate {
         return (try await hole("/api/lokale-ki/chat", methode: "POST", body: b) as Gesendet).id
     }
     func stopp(_ id: String) async throws { _ = try await anfrage("/api/lokale-ki/stopp", methode: "POST", body: ["id": id]) }
-    func einschalten() async throws { _ = try await anfrage("/api/lokale-ki", methode: "POST", body: ["an": true]) }
+    /// Schalter, Modell, "Geht aus nach". Antwort ist der neue Stand, bei laufender Antwort mit "frage" (dann mit sicher: true nochmal)
+    func schalte(_ b: [String: Any]) async throws -> Stand { try await hole("/api/lokale-ki", methode: "POST", body: b) }
+    func einschalten() async throws { _ = try await schalte(["an": true]) }
+    func zuruecknehmen(_ id: String, nr: Int) async throws { _ = try await hole("/api/lokale-ki/zurueck", methode: "POST", body: ["id": id, "nr": nr]) as Zurueck }
 }
