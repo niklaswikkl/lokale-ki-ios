@@ -1,0 +1,26 @@
+# Lokale KI fürs iPhone
+
+Stand: 11.12.2026. Etappe 8 aus `..\Etappen\lokale-ki.md` (Chat), Konzept 2 aus `..\Entwuerfe-iPhone-Lokale-KI\`.
+
+## Was sie kann (Etappe 8)
+- Chat mit dem lokalen Modell, dieselben Chats wie die App "Lokale KI" der Zentrale, in beide Richtungen (Verlauf liegt am PC in `~\.ai-village\lokale-ki\chats\`)
+- Öffnet im letzten Chat, ☰ = Chats als Blatt (Ziehen lädt neu), Stift = neuer Chat, Kapsel unter dem Titel zeigt Zustand, Tempo, Grafikkarte, Restzeit
+- Ist die KI aus: Karte mit "Einschalten". Läuft eine Antwort: Stopp-Knopf. Schritte, Änderungen an Dateien (Name, +/−) und die Zeile unter jeder Antwort wie in der Zentrale
+- Noch nicht (Etappe 9): Steuerblatt mit Schalter und Modellwahl, Änderungen ansehen und zurücknehmen, Chats ohne Verbindung lesen
+
+## Wie sie mit der Zentrale spricht
+- Nur über die Zentrale, nie direkt mit dem Modell: `https://192.168.178.22:8443/api/lokale-ki/...` (zu Hause WLAN, unterwegs Tailscale, gleiche Adresse). Keine Änderung am Server nötig
+- Anmeldung einmal mit dem Passwort der Zentrale (`/api/login`), das Cookie `dorf` ist der eigene Schlüssel dieses iPhones (steht in `~\.ai-village\zugang.json` unter `geraete` mit `LokaleKI-iPhone`). Liegt in einer Datei der App, nicht im Schlüsselbund (LiveContainer)
+- Vertrauen nur dem eigenen Stamm "AI-Village Dorf" (`App\Zertifikat.swift`, öffentliches Zertifikat, kein Schlüssel). Läuft `dorf.crt` ab (18.12.2027) oder kommt ein neuer Stamm: Datei neu erzeugen und neu bauen
+- Abfragen: Stand alle 6 s, Chat-Liste alle 6 s, offener Chat alle 4 s, während einer Antwort alle 0,7 s, nur solange die App vorne ist
+
+## Bauen
+- Quellcode hier (SwiftUI, XcodeGen `project.yml`, iOS 17, iPhone und iPad), Git ausgelagert nach `~\.ai-village\git-lokale-ki-ios`
+- Repo privat `niklaswikkl/lokale-ki-ios` (Niklas, 11.12.2026). Push auf `main` baut von selbst (Workflow "Bauen": Tests, IPA, Release `build-<n>`, Bild aus dem Simulator mit `-demo 1`)
+- Ablauf: hier ändern, `git add -A; git commit -m "..."; git push` (Name und Mail: `niklaswikkl`, `niklaswikkl@users.noreply.github.com`), Stand: `~\.snus-werkzeug\gh\bin\gh.exe run list -R niklaswikkl/lokale-ki-ios`
+- Runner `macos-latest` (am 11.12.2026 hing `macos-26` über 10 Min in der Warteschlange)
+- Keine `.xcassets` im iCloud-Ordner, der Workflow baut das Icon aus `Grafik\icon.png` (Icon der App in der Zentrale)
+
+## Aufs iPhone
+- Läuft in LiveContainer (Plätze: SideStore, Snus, LiveContainer mit YouTube und dieser App). IPA laden: `gh release download build-<n> -R niklaswikkl/lokale-ki-ios -p LokaleKI.ipa`, dann `node ~\.ai-village\werkzeug\localsend-senden.js LokaleKI.ipa "Clean Onion"`, am iPhone in LiveContainer über + installieren
+- Update: neue IPA genauso in LiveContainer installieren, Anmeldung bleibt
